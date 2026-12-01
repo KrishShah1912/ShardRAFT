@@ -9,6 +9,11 @@ const proxyTo = (prefix: string, port: number) => ({
 });
 
 export default defineConfig({
+  define: {
+    __SHARDRAFT_EVALUATOR_MODE__: JSON.stringify(
+      process.env.VITE_EVALUATOR_MODE === "true"
+    ),
+  },
   plugins: [react()],
 
   build: {
