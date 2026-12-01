@@ -352,7 +352,13 @@ export function MultiElectionControls({
         </div>
       )}
 
-      {!cluster.controlAvailable && (
+      {cluster.evaluatorMode ? (
+        <div className="mec-message" role="status">
+          Evaluator mode: node lifecycle controls are
+          intentionally disabled. Live election observations
+          remain available.
+        </div>
+      ) : !cluster.controlAvailable && (
         <div className="mec-message mec-error">
           Docker control unavailable.
         </div>
@@ -371,10 +377,9 @@ export function MultiElectionControls({
       )}
 
       <p className="mec-note">
-        Node actions affect all hosted Raft groups.
-        Election and recovery observations are live,
-        not simulated. Restore stopped nodes after
-        the demonstration.
+        {cluster.evaluatorMode
+          ? "Election and recovery observations are live, not simulated. Interactive node actions require the local development workflow."
+          : "Node actions affect all hosted Raft groups. Election and recovery observations are live, not simulated. Restore stopped nodes after the demonstration."}
       </p>
     </section>
   );

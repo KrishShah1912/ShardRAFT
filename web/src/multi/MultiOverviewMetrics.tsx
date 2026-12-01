@@ -139,15 +139,21 @@ export function MultiOverviewMetrics({
       <Metric
         label="Docker control"
         value={
-          cluster.loading
-            ? "—"
-            : cluster.controlAvailable
-              ? "Available"
-              : "Unavailable"
+          cluster.evaluatorMode
+            ? "Demo Mode"
+            : cluster.loading
+              ? "—"
+              : cluster.controlAvailable
+                ? "Available"
+                : "Unavailable"
         }
-        detail="Local lifecycle controller"
+        detail={
+          cluster.evaluatorMode
+            ? "Lifecycle controls disabled"
+            : "Local lifecycle controller"
+        }
         tone={
-          cluster.loading
+          cluster.evaluatorMode || cluster.loading
             ? "neutral"
             : cluster.controlAvailable
               ? "success"

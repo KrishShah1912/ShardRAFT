@@ -20,6 +20,8 @@ import {
   type DockerService,
 } from "../api/multiDiagnostics";
 
+import { EVALUATOR_MODE } from "./deploymentMode";
+
 import {
   deriveShardStates,
   METADATA_REPLICAS,
@@ -237,6 +239,8 @@ export function useMultiRaftCluster(
   }, []);
 
   const refreshControl = useCallback(async () => {
+    if (EVALUATOR_MODE) return;
+
     const token = generation.current;
 
     if (
@@ -301,17 +305,21 @@ export function useMultiRaftCluster(
       intervalMs,
     );
 
-    const controlTimer = window.setInterval(
-      () => void refreshControl(),
-      Math.max(intervalMs, 3000),
-    );
+    const controlTimer = EVALUATOR_MODE
+      ? null
+      : window.setInterval(
+          () => void refreshControl(),
+          Math.max(intervalMs, 3000),
+        );
 
     return () => {
       active.current = false;
       generation.current += 1;
 
       window.clearInterval(clusterTimer);
-      window.clearInterval(controlTimer);
+      if (controlTimer !== null) {
+        window.clearInterval(controlTimer);
+      }
     };
   }, [
     intervalMs,
@@ -345,6 +353,7 @@ export function useMultiRaftCluster(
     metadata,
     shardMap,
     services,
+    evaluatorMode: EVALUATOR_MODE,
     controlAvailable,
     reachableNodes,
 

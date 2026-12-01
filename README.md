@@ -68,10 +68,17 @@ This is the recommended setup for instructors, evaluators, and anyone
 who wants to explore the working system without installing the Go or
 frontend development toolchains.
 
-### Prerequisite
+### Prerequisites
 
-Install and start **Docker Desktop** on macOS or Windows, or Docker
-Engine with the Docker Compose plugin on Linux.
+- Docker Desktop on macOS or Windows, or Docker Engine with the
+  Docker Compose plugin on Linux.
+- Git, Make, Bash, and curl.
+- An internet connection for the initial Docker image build.
+
+On Windows, use a compatible shell environment such as WSL 2
+with Docker Desktop integration.
+
+Install and start Docker before continuing.
 
 Verify Docker:
 
@@ -110,6 +117,40 @@ Then open:
 
 **http://127.0.0.1:18080**
 
+The initial build may take several minutes. Subsequent launches
+can reuse cached Docker build layers.
+
+The startup script checks dashboard and storage-node HTTP
+responsiveness. Gateway functionality can be verified using
+the Query Console.
+
+### Recommended Evaluation Walkthrough
+
+The following walkthrough demonstrates the main project capabilities
+without requiring additional development tools.
+
+| Dashboard page | What to explore |
+|---|---|
+| Overview | Five-node cluster health, shard leadership, and live heartbeats |
+| Architecture | Interactive system diagrams and live shard-targeted workloads |
+| Query Console | PUT, GET, compare-and-swap, and DELETE through both gateways |
+| Cluster | Independent Raft groups, leader roles, and election observations |
+| Replication | Live replication messages and commit progress |
+| Shards | Hash-slot routing, replica placement, and metadata leadership |
+| Database | Stored key-value records |
+| Events | Live Raft and transport telemetry |
+| Fault Lab | Cluster topology, quorum protection, and fault observations |
+| Performance Lab | Recorded throughput, latency, and recovery measurements |
+| Test Lab | Recorded correctness and validation evidence |
+
+The Performance Lab and Test Lab display previously recorded
+evaluation results rather than automatically rerunning benchmarks.
+
+The evaluator dashboard provides live database operations and
+observability. Docker lifecycle controls are intentionally disabled
+and displayed as **Demo Mode**. Interactive node failure injection
+requires the local development workflow.
+
 ### Stop the Demo
 
     make demo-down
@@ -126,9 +167,14 @@ To inspect running services:
 gateways, and production dashboard run through Docker.
 
 Host-level Docker lifecycle controls used by the interactive Fault Lab
-are intentionally not exposed through the production dashboard. Full
-fault injection is available through the trusted local development
-workflow documented later in this README.
+are intentionally not exposed through the production dashboard.
+The dashboard displays **Demo Mode** instead of reporting an
+unavailable lifecycle controller as a cluster failure.
+
+Live telemetry, database operations, shard routing, and cluster
+monitoring remain available. Full interactive fault injection is
+available through the trusted local development workflow documented
+later in this README.
 
 ### Troubleshooting
 
@@ -227,10 +273,10 @@ not guaranteed production performance.
 - Independent named data volumes.
 - Storage-node health and status endpoints.
 - Non-root container runtime.
-- React and TypeScript dashboard with two deployment modes.
+- React and TypeScript dashboard with evaluator and local development workflows.
 - Live five-node Multi-Raft cluster monitoring.
 - Shard-aware database operations through both HTTP gateways.
-- Browser-based Docker node lifecycle controls.
+- Browser-based Docker node lifecycle controls in local development mode.
 - Session-scoped unresolved mutation persistence.
 - Historical correctness and performance visualization.
 - Database explorer and query console.
@@ -247,7 +293,9 @@ not guaranteed production performance.
 - Leader failover and replica recovery measurements.
 - Isolated WAL synchronization cost comparison.
 - Automated experiment execution and raw CSV generation.
-- GitHub Actions build, static analysis, and race-test workflow.
+- GitHub Actions backend build, static analysis, and race tests.
+- Automated frontend build and unit tests.
+- Backend Docker image publishing through GitHub Container Registry.
 
 ---
 
@@ -343,15 +391,20 @@ the physical multi-Raft deployment.
 ```mermaid
 flowchart LR
     UI[React Multi-Raft Dashboard]
-    VP[Vite Local Proxy]
-    DC[Docker Control Service]
+    VP[Vite Development Proxy]
+    NP[nginx Evaluator Proxy]
+    DC[Docker Control Service - Development Only]
     G1[Gateway 1]
     G2[Gateway 2]
     N[Five Storage Nodes]
     M[Replicated Metadata]
     R[Historical Experiment Report]
 
-    UI --> VP
+    UI -->|Development| VP
+    UI -->|Evaluator| NP
+    NP --> G1
+    NP --> G2
+    NP --> N
     VP --> G1
     VP --> G2
     VP --> N
@@ -391,7 +444,9 @@ identified as historical evidence.
 | Playwright | Browser end-to-end testing |
 | Python 3 | Validation reporting and experiment aggregation |
 | Bash and Make | Development and experiment automation |
-| GitHub Actions | Automated repository validation |
+| nginx | Production dashboard hosting and API/SSE reverse proxy |
+| GitHub Actions | Automated backend and frontend validation |
+| GitHub Container Registry | Backend Docker image distribution |
 
 ---
 
@@ -468,6 +523,17 @@ ShardRAFT/
 
 Generated binaries, local cluster data, and experiment results
 are not part of the tracked source tree.
+
+Additional evaluator deployment files:
+
+| File | Purpose |
+|---|---|
+| `scripts/demo.sh` | Build, start, and check the Docker demo |
+| `scripts/demo-down.sh` | Stop the demo while preserving data volumes |
+| `web/Dockerfile` | Build and package the evaluator dashboard |
+| `web/nginx.conf` | Serve the dashboard and proxy backend APIs and SSE |
+| `.github/workflows/ci.yml` | Backend and frontend validation |
+| `.github/workflows/publish.yml` | Backend Docker image publishing |
 
 ### Command-Line Applications
 
@@ -1051,13 +1117,22 @@ supporting both development and physical Multi-Raft deployments.
 
 | Mode | URL | Backend |
 |---|---|---|
+| Evaluator (Docker) | http://127.0.0.1:18080/ | Production Multi-Raft dashboard; lifecycle controls disabled |
 | Development (legacy) | http://127.0.0.1:5173/?mode=legacy | Three-node local development cluster |
-| Multi-Raft (default) | http://127.0.0.1:5173/ | Five storage nodes and two Docker gateways |
+| Multi-Raft development | http://127.0.0.1:5173/ | Five storage nodes and two Docker gateways; optional local lifecycle controller |
 
-The sidebar provides navigation between the two modes.
-Each mode requires its corresponding backend services.
+Local development supports navigation between the legacy
+and Multi-Raft dashboards. The evaluator deployment is
+intended for Multi-Raft evaluation.
+
+The evaluator dashboard is served by nginx, which proxies
+storage-node APIs, gateway requests, and SSE streams. The local
+development dashboard uses the Vite development proxy.
 
 ### Start the Multi-Raft Dashboard
+
+The following commands are for local development. Evaluators
+should use `make demo` instead.
 
 From the repository root, start the Docker deployment:
 
@@ -1107,14 +1182,15 @@ storage nodes, gateways, and Docker control service.
 | Metrics | Cluster observations and replication progress | Live sampled observations |
 | Events | Shard-tagged event history, filtering and inspection | Live bounded SSE telemetry |
 | Test Lab | Recorded correctness and validation evidence | Historical |
-| Fault Lab | Docker stop, start, restart and leadership transitions | Live |
+| Fault Lab | Live topology and leadership observations; Docker actions in development mode | Live |
 | Performance Lab | Throughput, latency, fault and WAL measurements | Historical |
 
 ### Live Telemetry and Interactive Demonstration
 
 Multi-Raft is the default dashboard mode.
 
-- Multi-Raft: http://127.0.0.1:5173/
+- Evaluator dashboard: http://127.0.0.1:18080/
+- Multi-Raft development: http://127.0.0.1:5173/
 - Explicit Multi-Raft: http://127.0.0.1:5173/?mode=multi
 - Original development mode: http://127.0.0.1:5173/?mode=legacy
 
@@ -1248,7 +1324,12 @@ session storage is available. Query history is held in memory.
 
 ### Fault Injection Lab
 
-The Fault Lab controls the local Docker storage containers.
+In local development mode, the Fault Lab controls the local
+Docker storage containers.
+
+In evaluator mode, lifecycle actions are intentionally disabled.
+Live topology, leadership, quorum observations, and telemetry
+remain available.
 
 It displays observed leadership changes, replica reachability,
 shard availability, and Docker action history.
@@ -1789,8 +1870,24 @@ separately from the default race suite.
 
 ### GitHub Actions
 
-The workflow in .github/workflows/ci.yml runs on
-pull requests and pushes targeting main.
+The CI workflow contains two independent validation jobs:
+
+- **Go validation:** dependency verification, repository build,
+  static analysis, and race-enabled tests.
+- **Frontend validation:** Node.js 22, `npm ci`,
+  `npm run build`, and `npm test`.
+
+CI runs on pushes and pull requests targeting `main`, and can
+also be triggered manually.
+
+The image publishing workflow builds and publishes the backend
+Docker image to GitHub Container Registry after successful CI
+on `main`. Manual publishing is also supported. Images receive
+a `latest` tag and a source-revision SHA tag.
+
+The evaluator workflow builds the local Docker deployment from
+the checked-out source using `make demo`.
+
 
 ```mermaid
 flowchart LR

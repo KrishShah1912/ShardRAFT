@@ -8,6 +8,8 @@ RUN npm ci
 
 COPY . .
 
+ENV VITE_EVALUATOR_MODE=true
+
 RUN npm run build
 
 

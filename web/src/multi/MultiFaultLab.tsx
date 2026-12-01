@@ -532,8 +532,9 @@ export function MultiFaultLab({
           <h1>Fault Injection Lab</h1>
 
           <p>
-            Control the local Docker deployment and
-            observe independent Raft group recovery.
+            {cluster.evaluatorMode
+              ? "Explore live cluster topology, Raft leadership, and recovery observations."
+              : "Control the local Docker deployment and observe independent Raft group recovery."}
           </p>
         </div>
       </header>
@@ -554,9 +555,11 @@ export function MultiFaultLab({
           },
           {
             label: "Docker control API",
-            value: cluster.controlAvailable
-              ? "Available"
-              : "Unavailable",
+            value: cluster.evaluatorMode
+              ? "Demo Mode"
+              : cluster.controlAvailable
+                ? "Available"
+                : "Unavailable",
           },
           {
             label: "Observed metadata leader",
@@ -582,7 +585,14 @@ export function MultiFaultLab({
         ))}
       </div>
 
-      {!cluster.controlAvailable && (
+      {cluster.evaluatorMode ? (
+        <div className="mf-notice" role="status">
+          Evaluator mode: Docker lifecycle controls are
+          intentionally disabled. Live topology, leadership,
+          and telemetry remain available. Use the local
+          development workflow for interactive fault injection.
+        </div>
+      ) : !cluster.controlAvailable && (
         <div className="mf-warning">
           Docker control is unavailable. Node actions
           are disabled until the local control API
