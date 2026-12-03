@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
 	"strconv"
 	"sync"
@@ -27,6 +28,14 @@ func respond(
 	_ = json.NewEncoder(w).Encode(data)
 }
 
+func composeProject() string {
+	if project := os.Getenv("COMPOSE_PROJECT_NAME"); project != "" {
+		return project
+	}
+
+	return "shardraft"
+}
+
 func compose(
 	ctx context.Context,
 	args ...string,
@@ -34,7 +43,7 @@ func compose(
 	base := []string{
 		"compose",
 		"-f", "docker-compose.yml",
-		"-p", "shardraft",
+		"-p", composeProject(),
 	}
 
 	return exec.CommandContext(
@@ -114,6 +123,19 @@ func (c *controller) action(
 	)
 	defer cancel()
 
+	if action == "stop" || action == "restart" {
+		observations := observeReplicas(ctx)
+
+		if err := validateQuorum(id, observations); err != nil {
+			respond(w, http.StatusConflict, map[string]any{
+				"node_id": id,
+				"action":  action,
+				"error":   err.Error(),
+			})
+			return
+		}
+	}
+
 	service := fmt.Sprintf("n%d", id)
 
 	output, err := compose(ctx, action, service)
@@ -169,7 +191,9 @@ func newHandler() http.Handler {
 			case "",
 				"http://localhost:5173",
 				"http://127.0.0.1:5173",
-				"http://127.0.0.1:18090":
+				"http://127.0.0.1:18090",
+				"http://127.0.0.1:18080",
+				"http://localhost:18080":
 			default:
 				respond(w, 403, map[string]any{
 					"error": "origin not allowed",
@@ -182,9 +206,17 @@ func newHandler() http.Handler {
 	)
 }
 
+func controllerAddress() string {
+	if addr := os.Getenv("SHARDRAFT_CONTROL_ADDR"); addr != "" {
+		return addr
+	}
+
+	return "127.0.0.1:18090"
+}
+
 func main() {
 	server := &http.Server{
-		Addr:              "127.0.0.1:18090",
+		Addr:              controllerAddress(),
 		Handler:           newHandler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

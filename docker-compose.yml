@@ -147,10 +147,30 @@ services:
     ports:
       - "127.0.0.1:18085:8080"
 
+
+  controller:
+    build:
+      context: .
+      dockerfile: Dockerfile.control
+    image: shardraft-control:local
+    restart: unless-stopped
+    environment:
+      SHARDRAFT_CONTROL_ADDR: "0.0.0.0:18090"
+      SHARDRAFT_CONTROL_NETWORK: compose
+      COMPOSE_PROJECT_NAME: "${COMPOSE_PROJECT_NAME:-shardraft}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./docker-compose.yml:/workspace/docker-compose.yml:ro
+    networks:
+      - shardraft
+
+
   frontend:
     build:
       context: ./web
       dockerfile: Dockerfile
+      args:
+        VITE_EVALUATOR_MODE: "${VITE_EVALUATOR_MODE:-false}"
     image: shardraft-frontend:local
     restart: unless-stopped
     networks:

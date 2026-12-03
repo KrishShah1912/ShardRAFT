@@ -159,7 +159,7 @@ func (t *multiRaftTransport) Send(
 		}
 	}
 
-	return sender.Send(messages)
+	return sendRaftMessages(sender, messages)
 }
 
 func (t *multiRaftTransport) Close() error {
