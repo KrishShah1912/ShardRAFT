@@ -146,10 +146,22 @@ without requiring additional development tools.
 The Performance Lab and Test Lab display previously recorded
 evaluation results rather than automatically rerunning benchmarks.
 
-The evaluator dashboard provides live database operations and
-observability. Docker lifecycle controls are intentionally disabled
-and displayed as **Demo Mode**. Interactive node failure injection
-requires the local development workflow.
+The Docker dashboard provides live database operations,
+observability, and interactive node lifecycle controls.
+
+The default make demo workflow enables interactive mode unless
+the evaluator build setting is explicitly overridden.
+
+For restricted evaluator mode, run:
+
+    VITE_EVALUATOR_MODE=true make demo
+
+Evaluator mode disables lifecycle controls in the frontend
+while retaining database operations and live observability.
+
+Use interactive lifecycle controls only with a trusted
+local demonstration cluster.
+
 
 ### Stop the Demo
 
@@ -163,18 +175,28 @@ To inspect running services:
 
 ### Evaluator and Development Modes
 
-`make demo` is the recommended evaluator workflow. The database,
-gateways, and production dashboard run through Docker.
+Docker Compose defaults to interactive mode.
 
-Host-level Docker lifecycle controls used by the interactive Fault Lab
-are intentionally not exposed through the production dashboard.
-The dashboard displays **Demo Mode** instead of reporting an
-unavailable lifecycle controller as a cluster failure.
+| Mode | Lifecycle controls | Database operations |
+|---|---|---|
+| Interactive Docker | Enabled | Enabled |
+| Evaluator Docker | Disabled in frontend | Enabled |
+| Local development | Available | Enabled |
 
-Live telemetry, database operations, shard routing, and cluster
-monitoring remain available. Full interactive fault injection is
-available through the trusted local development workflow documented
-later in this README.
+Start interactive mode:
+
+    VITE_EVALUATOR_MODE=false docker compose up -d --build --wait
+
+Start restricted evaluator mode:
+
+    VITE_EVALUATOR_MODE=true docker compose up -d --build --wait
+
+Open http://127.0.0.1:18080/?mode=multi.
+
+The evaluator setting is a frontend build-time configuration.
+Rebuild the frontend when switching modes.
+
+Evaluator mode is not an authentication or authorization boundary.
 
 ### Troubleshooting
 
@@ -276,7 +298,7 @@ not guaranteed production performance.
 - React and TypeScript dashboard with evaluator and local development workflows.
 - Live five-node Multi-Raft cluster monitoring.
 - Shard-aware database operations through both HTTP gateways.
-- Browser-based Docker node lifecycle controls in local development mode.
+- Browser-based Docker node lifecycle controls in interactive Docker and local development modes.
 - Session-scoped unresolved mutation persistence.
 - Historical correctness and performance visualization.
 - Database explorer and query console.
@@ -392,8 +414,8 @@ the physical multi-Raft deployment.
 flowchart LR
     UI[React Multi-Raft Dashboard]
     VP[Vite Development Proxy]
-    NP[nginx Evaluator Proxy]
-    DC[Docker Control Service - Development Only]
+    NP[nginx Docker Proxy]
+    DC[Docker Lifecycle Controller]
     G1[Gateway 1]
     G2[Gateway 2]
     N[Five Storage Nodes]
@@ -401,10 +423,11 @@ flowchart LR
     R[Historical Experiment Report]
 
     UI -->|Development| VP
-    UI -->|Evaluator| NP
+    UI -->|Docker| NP
     NP --> G1
     NP --> G2
     NP --> N
+    NP --> DC
     VP --> G1
     VP --> G2
     VP --> N
@@ -530,7 +553,7 @@ Additional evaluator deployment files:
 |---|---|
 | `scripts/demo.sh` | Build, start, and check the Docker demo |
 | `scripts/demo-down.sh` | Stop the demo while preserving data volumes |
-| `web/Dockerfile` | Build and package the evaluator dashboard |
+| `web/Dockerfile` | Build and package the interactive or evaluator dashboard |
 | `web/nginx.conf` | Serve the dashboard and proxy backend APIs and SSE |
 | `.github/workflows/ci.yml` | Backend and frontend validation |
 | `.github/workflows/publish.yml` | Backend Docker image publishing |
@@ -1115,55 +1138,73 @@ supporting both development and physical Multi-Raft deployments.
 
 ### Deployment Modes
 
-| Mode | URL | Backend |
+| Mode | URL | Description |
 |---|---|---|
-| Evaluator (Docker) | http://127.0.0.1:18080/ | Production Multi-Raft dashboard; lifecycle controls disabled |
-| Development (legacy) | http://127.0.0.1:5173/?mode=legacy | Three-node local development cluster |
-| Multi-Raft development | http://127.0.0.1:5173/ | Five storage nodes and two Docker gateways; optional local lifecycle controller |
+| Interactive Docker | http://127.0.0.1:18080/ | Lifecycle controls enabled |
+| Evaluator Docker | http://127.0.0.1:18080/ | Lifecycle controls disabled |
+| Original development | http://127.0.0.1:5173/?mode=legacy | Original development dashboard |
+| Multi-Raft development | http://127.0.0.1:5173/ | Local Multi-Raft development |
 
-Local development supports navigation between the legacy
-and Multi-Raft dashboards. The evaluator deployment is
-intended for Multi-Raft evaluation.
+Docker Compose defaults to interactive mode.
 
-The evaluator dashboard is served by nginx, which proxies
-storage-node APIs, gateway requests, and SSE streams. The local
-development dashboard uses the Vite development proxy.
+The nginx frontend proxies storage diagnostics, gateway requests,
+live telemetry, and controller requests.
+
+Dynamic Docker DNS resolution supports upstream rediscovery
+after container lifecycle operations.
 
 ### Start the Multi-Raft Dashboard
 
-The following commands are for local development. Evaluators
-should use `make demo` instead.
+From the repository root:
 
-From the repository root, start the Docker deployment:
+    VITE_EVALUATOR_MODE=false docker compose up -d --build --wait
+    docker compose ps
 
-```bash
-docker compose up -d --build --wait
-docker compose ps
-```
+Open http://127.0.0.1:18080/?mode=multi.
 
-In a second terminal, start the local Docker control service:
+The deployment includes nine containers:
 
-```bash
-go run ./cmd/shardraft-docker-control
-```
+- Five Multi-Raft storage nodes.
+- Two HTTP gateways.
+- One nginx frontend.
+- One Docker lifecycle controller.
 
-In a third terminal, start the frontend:
+The controller starts automatically through Docker Compose.
+A separate host-level controller is not required.
 
-```bash
-cd web
-npm ci
-npm run dev
-```
+Verify controller connectivity:
 
-Open:
+    curl -fsS http://127.0.0.1:18080/multi/control/health
 
-http://127.0.0.1:5173/?mode=multi
+The host-level development controller remains available:
 
-The Docker control service listens on 127.0.0.1:18090.
-It is required for browser-based node lifecycle operations.
+    make multi-control
 
-The Vite development proxy connects the frontend to the local
-storage nodes, gateways, and Docker control service.
+The host-level controller uses 127.0.0.1:18090 by default.
+The containerized controller is accessed through nginx
+without publishing a separate host port.
+
+### Local Multi-Raft Frontend Development
+
+For development using the Vite frontend, first start the
+Docker cluster from the repository root:
+
+    docker compose up -d --build --wait
+
+In a second terminal, start the host-level controller:
+
+    make multi-control
+
+In a third terminal, start the development frontend:
+
+    cd web
+    npm ci
+    npm run dev
+
+Open http://127.0.0.1:5173/?mode=multi.
+
+The Vite development proxy connects the frontend to
+storage nodes, gateways, and the host-level controller.
 
 ### Dashboard Capabilities
 
@@ -1182,7 +1223,7 @@ storage nodes, gateways, and Docker control service.
 | Metrics | Cluster observations and replication progress | Live sampled observations |
 | Events | Shard-tagged event history, filtering and inspection | Live bounded SSE telemetry |
 | Test Lab | Recorded correctness and validation evidence | Historical |
-| Fault Lab | Live topology and leadership observations; Docker actions in development mode | Live |
+| Fault Lab | Live topology and leadership observations; Docker actions in interactive mode | Live |
 | Performance Lab | Throughput, latency, fault and WAL measurements | Historical |
 
 ### Live Telemetry and Interactive Demonstration
@@ -1324,22 +1365,44 @@ session storage is available. Query history is held in memory.
 
 ### Fault Injection Lab
 
-In local development mode, the Fault Lab controls the local
-Docker storage containers.
+Interactive Docker mode supports browser-based lifecycle operations:
 
-In evaluator mode, lifecycle actions are intentionally disabled.
-Live topology, leadership, quorum observations, and telemetry
-remain available.
+- Start a stopped storage node.
+- Stop a running storage node.
+- Restart a running storage node.
+- Stop a selected current leader.
+- Observe elections, leadership changes, and replica recovery.
 
-It displays observed leadership changes, replica reachability,
-shard availability, and Docker action history.
+Frontend and server-side quorum protection are implemented.
 
-A confirmed Docker action does not itself establish Raft
-recovery. Replica commit and applied indexes should also
-be inspected.
+| Raft group | Replicas | Required majority |
+|---|---|---|
+| Shard 1 | Nodes 1, 2, 3 | 2 |
+| Shard 2 | Nodes 2, 3, 4 | 2 |
+| Shard 3 | Nodes 3, 4, 5 | 2 |
+| Shard 4 | Nodes 1, 4, 5 | 2 |
+| Metadata | Nodes 1, 2, 3 | 2 |
 
-Use the controls only with the local demonstration cluster.
-Restore stopped nodes before beginning another experiment.
+Stop and restart operations that would violate the observed
+reachable majority are rejected with HTTP 409 Conflict.
+
+Start operations remain available for recovery.
+Controller lifecycle mutations are serialized.
+
+#### Recommended Interactive Failure Demonstration
+
+1. Confirm that all five storage nodes are healthy.
+2. Identify a current shard leader.
+3. Stop the selected leader.
+4. Observe automatic leader replacement and term advancement.
+5. Verify database reads and writes.
+6. Attempt an additional stop that would violate quorum.
+7. Confirm that the unsafe operation is rejected.
+8. Start the stopped node.
+9. Verify replica synchronization and restored cluster health.
+
+A successful Docker action does not itself establish Raft recovery.
+Reachability checks are safeguards, not proof of consensus availability.
 
 ### Historical Evaluation Evidence
 
@@ -1391,7 +1454,7 @@ npm run test:e2e
 ```
 
 Multi-Raft browser tests require the Docker deployment and
-local Docker control service to be running.
+Docker lifecycle controller to be running.
 
 Discover the tests without executing them:
 
@@ -1482,6 +1545,40 @@ the remaining two replicas can communicate.
 - Duplicate request retries following leader replacement.
 - Replica catch-up after restart.
 - Independent gateway restart and request recovery.
+
+### Transport Backpressure Handling
+
+Temporary transport queue saturation is handled as recoverable
+backpressure in both data-shard and metadata Raft groups.
+
+Rejected messages are not treated as successfully delivered.
+Raft continues operating through its normal replication and
+election mechanisms.
+
+Other transport errors retain their existing error handling.
+
+### Interactive Docker Failure Validation
+
+| Validation | Observed result |
+|---|---|
+| Automatic shard leader replacement | Passed |
+| Raft term advancement | Passed |
+| Metadata leader replacement | Passed |
+| Unsafe stop operation | HTTP 409 Conflict |
+| KV operations during node failure | 32/32 successful |
+| Linearizable reads after recovery | 16/16 successful |
+| Linearizable reads after restart | 16/16 successful |
+| Combined KV operations | 64/64 successful |
+| Data-shard replica synchronization | 12/12 |
+| Metadata replica synchronization | 3/3 |
+| Unexpected surviving-node restarts | 0 |
+| Final running Docker services | 9/9 |
+
+All eight temporary workload records retained their expected
+final values after recovery and restart.
+
+These results describe the tested local deployment and workload,
+not every possible failure sequence.
 
 ### Chaos Control CLI
 
@@ -1868,6 +1965,22 @@ test results where applicable.
 Docker-specific tests are opt-in and were validated
 separately from the default race suite.
 
+### Interactive Controller Regression Validation
+
+| Validation | Result |
+|---|---|
+| Repository-wide Go tests | Passed |
+| Repository-wide race-enabled tests | Passed |
+| Go static analysis | Passed |
+| Repository build | Passed |
+| Controller quorum protection tests | Passed |
+| Data-shard backpressure regression | Passed |
+| Metadata backpressure regression | Passed |
+| Repeated backpressure tests | Passed |
+| Race-enabled backpressure tests | Passed |
+| Frontend unit tests | 268/268 passed |
+| Interactive Docker failure and recovery | Passed |
+
 ### GitHub Actions
 
 The CI workflow contains two independent validation jobs:
@@ -1885,8 +1998,9 @@ Docker image to GitHub Container Registry after successful CI
 on `main`. Manual publishing is also supported. Images receive
 a `latest` tag and a source-revision SHA tag.
 
-The evaluator workflow builds the local Docker deployment from
-the checked-out source using `make demo`.
+The Docker demonstration workflow builds the deployment from
+the checked-out source using `make demo`. Restricted evaluator
+mode can be selected using `VITE_EVALUATOR_MODE=true make demo`.
 
 
 ```mermaid
@@ -1995,6 +2109,12 @@ The following limitations remain:
 - Multi-Raft Performance Lab and Test Lab display historical evidence rather than executing live benchmarks.
 - Browser gateway failure injection does not establish actual gateway process recovery.
 - The Docker control service is intended only for trusted local demonstrations.
+- The controller mounts the Docker socket, granting powerful Docker daemon access.
+- Evaluator mode does not provide backend authorization.
+- Quorum checks cannot eliminate races with external Docker actions.
+- Temporary transport backpressure may generate repeated warnings.
+- Browser telemetry responsiveness may depend on connection limits and event volume.
+- Controlled shutdown may produce deadline warnings.
 - Docker fault measurements use graceful container stops and restarts.
 - The Docker fault tests do not establish power-loss durability.
 - Replica recovery measurements include catch-up and polling overhead.

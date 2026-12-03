@@ -67,7 +67,9 @@ func openMetadataRuntime(
 		ID:              nodeID,
 		DataDir:         cfg.dataDir,
 		ElectionTimeout: cfg.electionTimeout,
-		Send:            sender.Send,
+		Send: func(messages []raft.Message) error {
+			return sendRaftMessages(sender, messages)
+		},
 	})
 
 	if err != nil {

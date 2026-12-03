@@ -104,8 +104,7 @@ multi-status:
 	docker compose ps
 
 multi-control:
-	go run ./cmd/shardraft-docker-control \
-		-addr 127.0.0.1:18090
+	SHARDRAFT_CONTROL_ADDR=127.0.0.1:18090 go run ./cmd/shardraft-docker-control
 
 multi-web:
 	cd web && npm run dev
